@@ -1,0 +1,14 @@
+name: complaint_intel
+version: "1.0.0"
+profile: complaint_intel
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+models:
+  complaint_intel:
+    silver:
+      +schema: silver
+      +materialized: incremental
+    gold:
+      +schema: gold
+      +materialized: table
