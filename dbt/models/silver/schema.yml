@@ -24,3 +24,19 @@ models:
                          'In progress', 'Untimely response', 'Closed', 'Closed with relief', 'Closed without relief']
               config:
                 severity: warn
+
+  - name: stg_narratives
+    description: Archived complaint narratives (Nov 2024 - Dec 2025 exports), deduplicated on complaint_id.
+    columns:
+      - name: complaint_id
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_complaints')
+                field: complaint_id
+              config:
+                severity: warn
+      - name: narrative
+        tests: [not_null]
