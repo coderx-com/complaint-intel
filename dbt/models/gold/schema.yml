@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: agg_company_weekly
+    description: Weekly complaints, % untimely, % relief and week-over-week change per company x product.
+    columns:
+      - name: row_key
+        tests: [unique, not_null]
+      - name: complaints
+        tests: [not_null]
+      - name: pct_untimely
+        tests:
+          - dbt_expr_between_0_1
+
+  - name: issue_surges
+    description: Product x issue weekly volume vs trailing 8-week baseline; is_surge flags z > 3 on mature weeks.
+    columns:
+      - name: row_key
+        tests: [unique, not_null]
+      - name: is_surge
+        tests: [not_null]
+
+  - name: fct_complaints
+    description: Analysis-ready complaint facts (view over silver). Served by the API.
+    columns:
+      - name: complaint_id
+        tests: [unique, not_null]
