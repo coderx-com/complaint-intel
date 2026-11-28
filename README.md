@@ -1,4 +1,150 @@
 # Complaint Intelligence Platform
-Serverless pipeline on GCP that ingests the CFPB consumer complaint snapshot daily, models it in BigQuery with dbt,
-classifies archived complaint narratives with Gemini, and serves a risk dashboard (FastAPI + React on Cloud Run).
-Status: in progress.
+
+![CI](https://github.com/coderx-com/complaint-intel/actions/workflows/ci.yml/badge.svg)
+
+A serverless data platform on Google Cloud that ingests the CFPB consumer complaint database every day,
+models it in BigQuery with dbt, and serves a risk dashboard for financial institutions.
+
+**Live demo:** https://complaint-intel-ubtcqmatia-uc.a.run.app
+
+| | |
+| --- | --- |
+| Data | 19.5M CFPB complaints scanned daily; 12.6M (last 24 months) kept; 1.38M archived narratives |
+| Pipeline | Cloud Run job, daily at 06:23 ET: ingest → freshness check → `dbt build` (30 tests) → release staging storage |
+| Serving | FastAPI + React on Cloud Run (scales to zero) |
+| Cost | $0/month on the GCP free tier, behind a $5 budget alert and spend cap |
+
+## Why
+
+Banks' complaint-management and compliance teams need to spot surging problems (account closures, fees,
+credit-report errors) before regulators do. This platform answers: which institutions and products are
+seeing complaint spikes, how well companies respond, and what consumers actually wrote.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    S[Cloud Scheduler<br/>daily 06:23 ET] --> J
+    subgraph J[Cloud Run job: pipeline]
+      I[ingest/main.py<br/>schema check, 24-month filter] --> D[dbt build<br/>silver + gold + tests] --> R[truncate bronze]
+    end
+    C[(CFPB snapshot<br/>373 MB zip / 5.9 GB CSV)] --> I
+    I --> G[(Cloud Storage<br/>latest snapshot.csv.gz)]
+    G --> B[(BigQuery bronze)]
+    B --> D
+    A[(CFPB narratives archive<br/>FOIA Reading Room)] -->|one-time backfill| B
+    D --> SV[(silver)] --> GD[(gold)]
+    GD --> API[FastAPI<br/>Cloud Run service] --> UI[React dashboard]
+```
+
+| Layer | Tables | Notes |
+| --- | --- | --- |
+| Bronze | `raw_complaints`, `raw_narratives`, `load_manifest` | All-STRING landing tables. `raw_complaints` is emptied after each successful run; the gzipped snapshot in Cloud Storage is the replay copy. |
+| Silver | `stg_complaints`, `stg_narratives`, `classify_sample`, `eval_set` | Typed, deduplicated. `stg_complaints` is incremental: MERGE on `complaint_id`, writing only rows whose content hash changed. |
+| Gold | `agg_company_weekly`, `issue_surges`, `fct_complaints` | Weekly company metrics, surge detection, and an API-facing facts view. |
+
+## Engineering decisions
+
+**Change data capture from a full snapshot.** CFPB publishes one full CSV, not a change feed. Each run hashes
+the business columns of every complaint and MERGEs only new or changed rows into silver, keeping
+`first_seen_date` and `last_changed_date` per complaint.
+
+**Data contracts that stop the pipeline.**
+- The ingest job compares the CSV header to the expected 15 columns and exits on any drift instead of loading bad data.
+- Every run writes a manifest row (fetched / kept / malformed / loaded). A dbt test fails if loaded rows ≠ rows in bronze.
+- 30 dbt tests: uniqueness and not-null keys, accepted values, freshness (warn at 36 h, error at 72 h),
+  and range checks on percentages.
+
+**Handling a source deprecation.** On Aug 14, 2026 the CFPB stopped publishing complaint narratives and
+retired its JSON export. The pipeline was rebuilt around two sources: the daily structured CSV for metrics,
+and the FOIA Reading Room narratives archive (Dec 2011 – Aug 14, 2026) as a one-time backfill joined on
+`complaint_id`.
+
+**Publication lag is modeled, not ignored.** CFPB publishes a complaint only after the company responds.
+Daily counts measured on 2026-11-28:
+
+| Days since received | Count vs. settled weekday level (~32–34K) |
+| --- | --- |
+| 1–2 days | −85% to −95% |
+| 8–12 days | −15% to −20% |
+| 15+ days | complete |
+
+Gold tables carry an `is_mature` flag (weeks ending more than 15 days before the latest data). Surge detection
+only fires on mature weeks, and the dashboard draws immature weeks dashed. Without this, every week would
+show a false ~50% drop.
+
+**Surge detection.** For each product × issue, weekly volume is compared to the previous 8 weeks:
+z = (this week − mean) / stddev. A surge needs z > 3, at least 25 complaints, and 6 weeks of history.
+Example found: *Checking or savings account → Managing an account*, week of 2026-10-19: 1,333 complaints,
+z = 5.4.
+
+**Cost controls.**
+- BigQuery: every dbt query is capped at 20 GiB scanned and every API query at 2 GiB. Tables are partitioned
+  by month and clustered by product and company.
+- The single-complaint endpoint requires the complaint's date so BigQuery prunes to one monthly partition
+  instead of scanning ~4 GiB.
+- Storage: 9.68 GiB before releasing bronze after each run, about 5.8 GiB after (free tier: 10 GiB).
+- Cloud Run: scales to zero, max 2 instances. Artifact Registry keeps only the 2 newest images.
+
+**Least-privilege service accounts.** `app-runtime` can only read BigQuery; `pipeline-runner` can write
+BigQuery and the bucket; `pipeline-scheduler` can only start the job. No keys exist; workloads use their
+attached service accounts.
+
+## Data findings
+
+- **65% of all complaints since 2011 arrived in the last 24 months** (12.6M of 19.5M).
+- **Narrative coverage collapsed in 2026**: 32.7% of Jan–Feb 2025 complaints have a narrative, vs 3.3% in
+  Jan–Feb 2026 and 2.7% in June 2026.
+- **26 complaints** in the narratives archive are missing from the current live snapshot.
+- Credit reporting is 73% of narrative complaints, so the evaluation set is balanced (20 per product) rather
+  than proportional.
+
+## AI classification (in progress)
+
+Gemini classifies archived narratives by root cause (8 classes), severity (1–5) and a regulatory flag.
+Evaluation uses 220 hand-labeled complaints, balanced at 20 per product and split dev (52) / test (168);
+the prompt is tuned on dev only and test is scored once. See [`eval/LABELING_GUIDE.md`](eval/LABELING_GUIDE.md).
+
+Results: _to be added — macro-F1 on the balanced test set and accuracy re-weighted by real product mix._
+
+## Run it yourself
+
+Prerequisites: a GCP project with billing, `gcloud`, Python 3.12, Node 22.
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r ingest/requirements.txt -r dbt/requirements.txt -r api/requirements.txt
+echo "BUCKET=<your-bucket>" > .env
+export DBT_RUN_CACHE_DISABLED=true          # see note below
+
+python ingest/main.py                       # daily snapshot -> bronze
+python ingest/narratives_backfill.py        # one-time narratives archive -> bronze
+cd dbt && dbt build && cd ..                # silver + gold + tests
+bash infra/deploy.sh                        # Cloud Run app, pipeline job, schedule
+```
+
+Note: dbt 1.12 bundles a cloud state-cache plugin (`dbt-state`) that prompts for a dbt account login.
+`DBT_RUN_CACHE_DISABLED=true` turns it off so the pipeline stays self-contained.
+
+## Repository
+
+```
+ingest/    daily snapshot ingest + one-time narratives backfill
+dbt/       silver and gold models, tests, prod profile
+api/       FastAPI service + tests
+web/       React + Vite + TypeScript dashboard
+pipeline/  Cloud Run job image and runner
+infra/     deploy script, Cloud Build config, image cleanup policy
+eval/      labeling guide and export script
+```
+
+## Limitations
+
+- Complaint counts are unverified allegations and scale with company size; the dashboard shows them as
+  signals, not findings.
+- Two manually triggered runs can overlap. The MERGE is idempotent and the row-count test catches an emptied
+  bronze table, but there is no lock; the daily schedule runs once.
+- Narratives exist only for complaints received before Aug 14, 2026.
+
+Data: [CFPB Consumer Complaint Database](https://www.consumerfinance.gov/data-research/consumer-complaints/)
+and [narratives archive](https://www.consumerfinance.gov/foia-requests/foia-electronic-reading-room/cfpb-consumer-complaint-database-narratives-archive/).
