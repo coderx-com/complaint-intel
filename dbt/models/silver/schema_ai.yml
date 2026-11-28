@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: classify_sample
+    description: ~20K narratives (word count 20-1500) joined to silver complaints, stratified by product, for Gemini.
+    columns:
+      - name: complaint_id
+        tests: [unique, not_null]
+      - name: narrative
+        tests: [not_null]
+
+  - name: eval_set
+    description: ~200 hand-labeled evaluation complaints from classify_sample, split into dev (~25%) and test.
+    columns:
+      - name: complaint_id
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('classify_sample')
+                field: complaint_id
+      - name: split
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['dev', 'test']
