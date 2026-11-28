@@ -78,7 +78,7 @@ def main():
     bq.load_table_from_json([{
         "run_id": run_id, "snapshot_date": snap, "cutoff_date": cutoff, "rows_fetched": fetched,
         "rows_kept": kept, "rows_bad": bad, "rows_loaded": loaded, "status": status,
-        "duration_s": round(time.time() - t0, 1), "loaded_at": dt.datetime.utcnow().isoformat()}],
+        "duration_s": round(time.time() - t0, 1), "loaded_at": dt.datetime.now(dt.timezone.utc).isoformat()}],
         f"{PROJECT}.bronze.load_manifest",
         job_config=bigquery.LoadJobConfig(schema=MANIFEST_SCHEMA, write_disposition="WRITE_APPEND")).result()
 
