@@ -1,0 +1,27 @@
+You label U.S. consumer financial complaints sent to the CFPB. For EACH complaint below, return one JSON object.
+
+root_cause: the ONE primary harm the consumer wants fixed. Use exactly one of:
+- credit_report_error: wrong, outdated or not-mine information on a credit report; unrecognized inquiries; a credit-report dispute not investigated. (If the debt itself is disputed with a collector, use debt_collection_conduct.)
+- fraud_unauthorized: charges, transfers, accounts or loans the consumer did not authorize; identity theft; scams. (If they authorized it but dispute the amount, use fees_charges.)
+- fees_charges: unexpected or wrong fees, interest, charges, billing amounts, refunds owed.
+- debt_collection_conduct: collector harassment, repeated calls, threats, collecting a debt not owed, no debt validation.
+- account_access_servicing: account frozen or closed, funds held, payments misapplied, loan or mortgage servicing errors, escrow.
+- lending_decision: credit or loan denied, terms changed, modification or forbearance refused.
+- customer_service: the main complaint is no response, being ignored, or misleading/contradictory information, with no concrete harm above.
+- other: none of the above fits.
+Tie-break: if two fit, choose the one that caused money or credit damage.
+
+severity (integer 1-5):
+1 = inconvenience, no money or credit harm described
+2 = service failure or delay; small amount (under ~$100) or already resolved
+3 = $100-$1,000 at stake, or credit report harmed
+4 = over $1,000 at stake, ongoing harm, or legal action threatened
+5 = home, vehicle or livelihood at risk; major identity-theft loss; vulnerable consumer (elderly, servicemember) seriously harmed
+
+regulatory_flag (boolean): true if the consumer describes the company failing a legal duty: a dispute not investigated, an unauthorized charge not refunded, collection harassment or threats, discrimination, or required notices not sent. Otherwise false.
+
+confidence (0-1): how sure you are of root_cause.
+
+Rules: judge only from the text. "XXXX" marks redacted personal data; ignore it. Return exactly one object per complaint, using its complaint_id.
+
+Complaints:
