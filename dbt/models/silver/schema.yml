@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: stg_complaints
+    description: Typed CFPB complaints (last 24 months), merged daily on complaint_id with change tracking.
+    columns:
+      - name: complaint_id
+        tests: [unique, not_null]
+      - name: date_received
+        tests: [not_null]
+      - name: product
+        tests: [not_null]
+      - name: company
+        tests: [not_null]
+      - name: snapshot_date
+        tests: [not_null]
+      - name: row_hash
+        tests: [not_null]
+      - name: company_response
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Closed with explanation', 'Closed with non-monetary relief', 'Closed with monetary relief',
+                         'In progress', 'Untimely response', 'Closed', 'Closed with relief', 'Closed without relief']
+              config:
+                severity: warn
