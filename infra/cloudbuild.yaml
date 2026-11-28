@@ -1,0 +1,12 @@
+# Builds both images in Cloud Build and pushes them to Artifact Registry.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_IMG}/app:latest", "-f", "Dockerfile", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_IMG}/pipeline:latest", "-f", "pipeline/Dockerfile", "."]
+images:
+  - "${_IMG}/app:latest"
+  - "${_IMG}/pipeline:latest"
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1800s

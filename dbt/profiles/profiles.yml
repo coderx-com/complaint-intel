@@ -1,0 +1,14 @@
+# Used inside the pipeline container (DBT_PROFILES_DIR=/app/dbt/profiles).
+# Credentials come from the Cloud Run job's service account; no keys are stored anywhere.
+complaint_intel:
+  target: prod
+  outputs:
+    prod:
+      type: bigquery
+      method: oauth
+      project: complaint-intel
+      dataset: silver
+      location: us-central1
+      threads: 4
+      job_execution_timeout_seconds: 900
+      maximum_bytes_billed: 21474836480

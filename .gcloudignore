@@ -1,0 +1,14 @@
+# Files never uploaded to Cloud Build. .env holds secrets and must stay local.
+.git
+.gitignore
+.env
+.venv/
+**/__pycache__/
+**/.pytest_cache/
+web/node_modules/
+web/dist/
+dbt/target/
+dbt/logs/
+samples/
+eval/to_label.csv
+*.tsbuildinfo
