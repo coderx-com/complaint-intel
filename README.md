@@ -47,7 +47,8 @@ flowchart LR
 
 **Change data capture from a full snapshot.** CFPB publishes one full CSV, not a change feed. Each run hashes
 the business columns of every complaint and MERGEs only new or changed rows into silver, keeping
-`first_seen_date` and `last_changed_date` per complaint.
+`first_seen_date` and `last_changed_date` per complaint. Verified: reloading an identical 12.6M-row snapshot
+merges 0 rows.
 
 **Data contracts that stop the pipeline.**
 - The ingest job compares the CSV header to the expected 15 columns and exits on any drift instead of loading bad data.
@@ -99,13 +100,41 @@ attached service accounts.
 - Credit reporting is 73% of narrative complaints, so the evaluation set is balanced (20 per product) rather
   than proportional.
 
-## AI classification (in progress)
+## AI classification
 
-Gemini classifies archived narratives by root cause (8 classes), severity (1–5) and a regulatory flag.
-Evaluation uses 220 hand-labeled complaints, balanced at 20 per product and split dev (52) / test (168);
-the prompt is tuned on dev only and test is scored once. See [`eval/LABELING_GUIDE.md`](eval/LABELING_GUIDE.md).
+Gemini 3.5 Flash-Lite labels each archived narrative with a root cause (8 classes), a severity (1–5) and a
+regulatory flag. Requests carry 10 complaints and return schema-constrained JSON; every label is validated
+(enum, range, complaint id) and invalid ones are retried. The job is paced to the API quota and resumes where it
+stopped. Classifying the 220-complaint eval set took 22 requests on the free tier.
 
-Results: _to be added — macro-F1 on the balanced test set and accuracy re-weighted by real product mix._
+**Evaluation design.** 220 complaints, balanced at 20 per product (credit reporting is 73% of the population,
+so a proportional sample would mostly measure one easy class), split dev 52 / test 168. The prompt was revised
+once on dev (v1 → v2: tighter rules for the regulatory flag, `customer_service` and `other`) and the test split
+was scored once. Rules: [`eval/LABELING_GUIDE.md`](eval/LABELING_GUIDE.md).
+
+**Reference labels are LLM-generated, not human.** They were written by an independent model (Claude) from the
+same guide, without seeing Gemini's output, and are marked in the `labeler` column of `eval/labels.csv`. These
+numbers therefore measure agreement between two models and likely overstate accuracy against human judgment.
+
+| Metric | v1, dev (n=52) | v2, dev (n=52) | **v2, held-out test (n=168)** |
+| --- | --- | --- | --- |
+| Root-cause agreement | 71.2% | 73.1% | **78.6%** |
+| Root-cause macro-F1 | 0.637 | 0.736 | **0.719** |
+| Agreement re-weighted by real product mix | — | — | **84.5%** |
+| Severity MAE / within ±1 | 0.40 / 98.1% | 0.46 / 94.2% | **0.36 / 98.2%** |
+| Regulatory flag precision / recall / F1 | 0.20 / 0.88 / 0.33 | 0.43 / 0.38 / 0.40 | **0.66 / 0.81 / 0.72** |
+
+Re-weighted agreement is omitted for dev: credit reporting carries 73% of the weight but has one dev row.
+
+**Known weaknesses (test set).** Prepaid card complaints agree only 40% of the time: gift cards that cannot be
+used are read as fee disputes (`account_access_servicing → fees_charges`, the most common confusion, 8 cases).
+`other` has recall 0.38. `customer_service` has only 2 test examples, too few to evaluate.
+
+**In the product.** Labels land in `silver.ai_labels` (append-only, tagged with prompt version and model). dbt
+selects the production prompt via a single variable and builds `gold.complaint_labels` and
+`gold.agg_company_root_cause`. The dashboard shows each company's root-cause mix, mean severity and
+regulatory-flag rate (hidden below 20 labeled complaints), and the explorer filters and displays labels per
+complaint. Labels cover a stratified sample of archived narratives from complaints received Nov 2024 – Dec 2025.
 
 ## Run it yourself
 
