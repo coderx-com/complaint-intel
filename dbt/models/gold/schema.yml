@@ -25,3 +25,27 @@ models:
     columns:
       - name: complaint_id
         tests: [unique, not_null]
+
+  - name: complaint_labels
+    description: Latest production Gemini label per classified complaint, joined to complaint attributes.
+    columns:
+      - name: complaint_id
+        tests: [unique, not_null]
+      - name: root_cause
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['credit_report_error', 'fraud_unauthorized', 'fees_charges', 'debt_collection_conduct',
+                         'account_access_servicing', 'lending_decision', 'customer_service', 'other']
+      - name: severity
+        tests: [not_null]
+
+  - name: agg_company_root_cause
+    description: Root-cause mix, mean severity and share flagged per company, over AI-labeled narratives.
+    columns:
+      - name: row_key
+        tests: [unique, not_null]
+      - name: pct_flagged
+        tests:
+          - dbt_expr_between_0_1

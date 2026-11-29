@@ -1,24 +1,28 @@
 {{ config(materialized='view') }}
 
 -- Analysis-ready complaint facts for the API. A view over silver, so it adds no storage.
--- AI labels are joined in once the classifier writes silver.ai_labels.
+-- AI labels (root cause, severity, regulatory flag) exist only for the classified narrative sample.
 select
     complaint_id,
-    date_received,
-    date_trunc(date_received, isoweek)                              as week_start,
-    product,
-    sub_product,
-    issue,
-    sub_issue,
-    company,
-    state,
-    submitted_via,
-    company_response,
-    is_timely,
-    company_response in ('Closed with monetary relief',
+    c.date_received,
+    date_trunc(c.date_received, isoweek)                              as week_start,
+    c.product,
+    c.sub_product,
+    c.issue,
+    c.sub_issue,
+    c.company,
+    c.state,
+    c.submitted_via,
+    c.company_response,
+    c.is_timely,
+    c.company_response in ('Closed with monetary relief',
                          'Closed with non-monetary relief',
                          'Closed with relief')                      as got_relief,
-    date_diff(date_sent_to_company, date_received, day)             as days_to_company,
-    first_seen_date,
-    last_changed_date
-from {{ ref('stg_complaints') }}
+    date_diff(c.date_sent_to_company, c.date_received, day)             as days_to_company,
+    c.first_seen_date,
+    c.last_changed_date,
+    l.root_cause,
+    l.severity,
+    l.regulatory_flag
+from {{ ref('stg_complaints') }} c
+left join {{ ref('complaint_labels') }} l using (complaint_id)

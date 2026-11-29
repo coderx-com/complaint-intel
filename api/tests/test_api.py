@@ -15,6 +15,9 @@ def client(monkeypatch):
             return [{"status": "ok", "snapshot_date": "2026-11-28", "rows_loaded": 10}]
         if "@company" in sql and dict((p.name, p.value) for p in params).get("company") == "NOPE":
             return []
+        if "agg_company_root_cause" in sql:
+            return [{"root_cause": "fees_charges", "complaints": 30, "avg_severity": 2.5,
+                     "pct_flagged": 0.1, "company_labeled": 42}]
         return [{"ok": True}]
 
     monkeypatch.setattr(m, "run_query", fake_run_query)
@@ -59,3 +62,21 @@ def test_params_are_bound_not_interpolated(client):
 def test_state_uppercased(client):
     client.get("/api/complaints?state=ny")
     assert client.calls[-1][1]["state"] == "NY"
+
+
+def test_company_root_causes_shape(client):
+    r = client.get("/api/companies/ACME/root-causes")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["labeled"] == 42 and "company_labeled" not in body["rows"][0]
+
+
+def test_company_root_causes_empty_is_not_404(client):
+    r = client.get("/api/companies/NOPE/root-causes")
+    assert r.status_code == 200 and r.json() == {"labeled": 0, "rows": []}
+
+
+def test_root_cause_filter_is_validated(client):
+    assert client.get("/api/complaints?root_cause=made_up").status_code == 422
+    assert client.get("/api/complaints?root_cause=fees_charges").status_code == 200
+    assert client.calls[-1][1]["root_cause"] == "fees_charges"

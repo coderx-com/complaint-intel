@@ -6,7 +6,7 @@ Large-table lookups require a partition key (date) so BigQuery prunes to one mon
 import datetime as dt
 import os
 import time
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.responses import FileResponse
@@ -17,7 +17,10 @@ PROJECT = os.getenv("PROJECT", "complaint-intel")
 MAX_BYTES = int(os.getenv("MAX_BYTES_BILLED", str(2 * 1024**3)))   # 2 GiB per query
 CACHE_TTL = int(os.getenv("CACHE_TTL_SECONDS", "300"))
 SIZE_TABLES = ["bronze.raw_complaints", "bronze.raw_narratives", "silver.stg_complaints",
-               "silver.classify_sample", "gold.agg_company_weekly", "gold.issue_surges"]
+               "silver.classify_sample", "silver.ai_labels", "gold.agg_company_weekly", "gold.issue_surges",
+               "gold.complaint_labels"]
+RootCause = Literal["credit_report_error", "fraud_unauthorized", "fees_charges", "debt_collection_conduct",
+                    "account_access_servicing", "lending_decision", "customer_service", "other"]
 
 app = FastAPI(title="Complaint Intelligence API", version="0.1.0")
 _client: Optional[bigquery.Client] = None
@@ -111,6 +114,30 @@ def company_products(company: str = Path(max_length=200)):
     return rows
 
 
+@app.get("/api/companies/{company}/root-causes")
+def company_root_causes(company: str = Path(max_length=200)):
+    """Root-cause mix for one company over its AI-labeled narratives (empty rows if none are labeled yet)."""
+    rows = run_query(f"""
+        SELECT root_cause, complaints, ROUND(avg_severity, 2) AS avg_severity,
+               ROUND(pct_flagged, 3) AS pct_flagged, company_labeled
+        FROM {T('gold.agg_company_root_cause')}
+        WHERE company = @company
+        ORDER BY complaints DESC""", [P("company", "STRING", company)])
+    return {"labeled": rows[0]["company_labeled"] if rows else 0,
+            "rows": [{k: v for k, v in r.items() if k != "company_labeled"} for r in rows]}
+
+
+@app.get("/api/root-causes")
+def root_causes(product: Optional[str] = Query(None, max_length=200)):
+    """Root-cause mix across all AI-labeled narratives, optionally for one product."""
+    return run_query(f"""
+        SELECT root_cause, COUNT(*) AS complaints, ROUND(AVG(severity), 2) AS avg_severity,
+               ROUND(AVG(IF(regulatory_flag, 1, 0)), 3) AS pct_flagged
+        FROM {T('gold.complaint_labels')}
+        WHERE (@product IS NULL OR product = @product)
+        GROUP BY root_cause ORDER BY complaints DESC""", [P("product", "STRING", product)])
+
+
 @app.get("/api/surges")
 def surges(weeks: int = Query(8, ge=1, le=52), limit: int = Query(50, ge=1, le=200)):
     """Flagged issue surges (z > 3 vs trailing 8 weeks, mature weeks only)."""
@@ -127,6 +154,7 @@ def surges(weeks: int = Query(8, ge=1, le=52), limit: int = Query(50, ge=1, le=2
 def complaints(company: Optional[str] = Query(None, max_length=200),
                product: Optional[str] = Query(None, max_length=200),
                state: Optional[str] = Query(None, min_length=2, max_length=2),
+               root_cause: Optional[RootCause] = None,
                date_from: Optional[dt.date] = None, date_to: Optional[dt.date] = None,
                limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0, le=10_000)):
     """Paged complaint search. Date range defaults to the last 90 days, max 366, so queries stay pruned."""
@@ -138,7 +166,7 @@ def complaints(company: Optional[str] = Query(None, max_length=200),
         raise HTTPException(400, "date range is limited to 366 days")
     return run_query(f"""
         SELECT f.complaint_id, f.date_received, f.product, f.issue, f.company, f.state,
-               f.company_response, f.is_timely, f.got_relief,
+               f.company_response, f.is_timely, f.got_relief, f.root_cause,
                s.complaint_id IS NOT NULL AS has_narrative
         FROM {T('gold.fct_complaints')} f
         LEFT JOIN {T('silver.classify_sample')} s USING (complaint_id)
@@ -146,10 +174,12 @@ def complaints(company: Optional[str] = Query(None, max_length=200),
           AND (@company IS NULL OR f.company = @company)
           AND (@product IS NULL OR f.product = @product)
           AND (@state IS NULL OR f.state = @state)
+          AND (@root_cause IS NULL OR f.root_cause = @root_cause)
         ORDER BY f.date_received DESC, f.complaint_id
         LIMIT @limit OFFSET @offset""",
         [P("date_from", "DATE", date_from), P("date_to", "DATE", date_to), P("company", "STRING", company),
          P("product", "STRING", product), P("state", "STRING", state.upper() if state else None),
+         P("root_cause", "STRING", root_cause),
          P("limit", "INT64", limit), P("offset", "INT64", offset)])
 
 
@@ -181,8 +211,12 @@ def pipeline_metrics():
             tables.append({"table": name, "rows": t.num_rows, "gib": round((t.num_bytes or 0) / 2**30, 3)})
         except Exception:  # table not built yet
             tables.append({"table": name, "rows": None, "gib": None})
+    progress = run_query(f"""
+        SELECT (SELECT COUNT(*) FROM {T('gold.complaint_labels')}) AS labeled,
+               (SELECT COUNT(*) FROM {T('silver.classify_sample')}) AS sample""", cache=False)
     return {"runs": runs, "tables": tables,
-            "total_gib": round(sum(t["gib"] or 0 for t in tables), 2)}
+            "total_gib": round(sum(t["gib"] or 0 for t in tables), 2),
+            "classification": progress[0] if progress else {"labeled": 0, "sample": 0}}
 
 
 # ---------------------------------------------------------------- frontend (built React app)

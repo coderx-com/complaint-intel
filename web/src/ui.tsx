@@ -18,3 +18,15 @@ export function Stat({ label, value, note }: { label: string; value: ReactNode; 
     </div>
   );
 }
+
+export const ROOT_CAUSES: Record<string, string> = {
+  account_access_servicing: "Account access / servicing",
+  fraud_unauthorized: "Fraud / unauthorized",
+  fees_charges: "Fees & charges",
+  credit_report_error: "Credit report error",
+  debt_collection_conduct: "Debt collection conduct",
+  lending_decision: "Lending decision",
+  customer_service: "Customer service",
+  other: "Other",
+};
+export const rcLabel = (rc: string | null | undefined) => (rc ? ROOT_CAUSES[rc] ?? rc : "—");

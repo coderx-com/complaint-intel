@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
 import { useAsync } from "../useAsync";
-import { Stat, Status, fmtInt, fmtPct } from "../ui";
+import { Stat, Status, fmtInt, fmtPct, rcLabel } from "../ui";
 
 export default function CompanyRisk() {
   const [query, setQuery] = useState("");
@@ -11,6 +11,8 @@ export default function CompanyRisk() {
   const selected = company ?? list.data?.[0]?.company ?? null;
   const weekly = useAsync(() => (selected ? api.weekly(selected) : Promise.resolve([])), [selected]);
   const products = useAsync(() => (selected ? api.products(selected) : Promise.resolve([])), [selected]);
+  const causes = useAsync(() => (selected ? api.rootCauses(selected) : Promise.resolve({ labeled: 0, rows: [] })), [selected]);
+  const MIN_LABELED = 20;
 
   const points = weekly.data ?? [];
   const mature = points.filter((p) => p.is_mature);
@@ -65,6 +67,39 @@ export default function CompanyRisk() {
                 <Line type="monotone" dataKey="filling" name="Complaints (incomplete)" stroke="#2f5fd0" strokeWidth={2} strokeDasharray="4 4" strokeOpacity={0.6} dot={false} isAnimationActive={false} connectNulls={false} />
               </LineChart>
             </ResponsiveContainer>
+          </div>
+          <div className="card">
+            <h3>Root causes (AI-labeled narratives)</h3>
+            <p className="muted small">
+              Gemini classified a sample of archived narratives (complaints received Nov 2024 – Dec 2025) by the harm described.
+              {causes.data ? ` ${fmtInt(causes.data.labeled)} of this company's complaints are labeled.` : ""}
+            </p>
+            <Status loading={causes.loading} error={causes.error} />
+            {causes.data && causes.data.labeled < MIN_LABELED && (
+              <p className="muted">Too few labeled complaints for this company to show a reliable mix (need {MIN_LABELED}).</p>
+            )}
+            {causes.data && causes.data.labeled >= MIN_LABELED && (
+              <>
+                <ResponsiveContainer width="100%" height={Math.max(140, causes.data.rows.length * 34)}>
+                  <BarChart data={causes.data.rows.map((r) => ({ ...r, name: rcLabel(r.root_cause) }))} layout="vertical"
+                    margin={{ top: 4, right: 24, bottom: 4, left: 8 }}>
+                    <XAxis type="number" hide />
+                    <YAxis type="category" dataKey="name" width={190} tick={{ fontSize: 12.5 }} />
+                    <Tooltip formatter={(v) => Number(v).toLocaleString("en-US")} />
+                    <Bar dataKey="complaints" name="Complaints" fill="#2f5fd0" isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+                <table>
+                  <thead><tr><th>Root cause</th><th className="num">Complaints</th><th className="num">Avg severity (1–5)</th><th className="num">Regulatory flag</th></tr></thead>
+                  <tbody>
+                    {causes.data.rows.map((r) => (
+                      <tr key={r.root_cause}><td>{rcLabel(r.root_cause)}</td><td className="num">{fmtInt(r.complaints)}</td>
+                        <td className="num">{r.avg_severity.toFixed(1)}</td><td className="num">{fmtPct(r.pct_flagged)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </div>
           <div className="card">
             <h3>Product mix, last 26 weeks</h3>

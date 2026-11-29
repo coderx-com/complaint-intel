@@ -16,3 +16,10 @@ sources:
         description: One row per ingest run (rows fetched/kept/loaded, status, duration).
       - name: raw_narratives
         description: One-time backfill of archived complaint narratives (CFPB stopped publishing them on 2026-08-14).
+
+  - name: ai
+    database: complaint-intel
+    schema: silver
+    tables:
+      - name: ai_labels
+        description: Append-only Gemini labels written by classify/main.py (one row per complaint per prompt/model run).

@@ -16,6 +16,8 @@ export default function PipelineHealth() {
             <Stat label="Last load" value={last ? last.snapshot_date : "—"} note={last ? `${last.status} · ${Math.round(last.duration_s)} s` : undefined} />
             <Stat label="Rows loaded" value={fmtInt(last?.rows_loaded)} note={last ? `${fmtInt(last.rows_bad)} malformed rows skipped` : undefined} />
             <Stat label="BigQuery storage" value={`${data.total_gib.toFixed(2)} GiB`} note={`free tier: ${FREE_TIER_GIB} GiB`} />
+            <Stat label="AI labels (prompt v2)" value={`${fmtInt(data.classification.labeled)} / ${fmtInt(data.classification.sample)}`}
+              note={data.classification.sample ? `${((data.classification.labeled / data.classification.sample) * 100).toFixed(0)}% of the classification sample` : undefined} />
           </div>
           <div className="card">
             <h3>Recent ingest runs</h3>

@@ -12,3 +12,8 @@ models:
     gold:
       +schema: gold
       +materialized: table
+
+vars:
+  # Production Gemini labels surfaced in gold (see classify/ and eval/score.py)
+  label_prompt_version: v2
+  label_model: gemini-3.5-flash-lite
