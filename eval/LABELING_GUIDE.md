@@ -1,4 +1,6 @@
-# Labeling guide (v1)
+# Labeling guide (v2)
+
+v2 clarifies four rules after the first dev-set review; the classifier prompt v2 uses the same rules.
 
 Label every row in `to_label.csv`. Read the narrative; use product/issue only as context.
 Decide labels yourself; do not look at model output first. Fill three columns:
@@ -7,14 +9,14 @@ Decide labels yourself; do not look at model output first. Fill three columns:
 
 | Label | Use when the core problem is... | Not this when... |
 | --- | --- | --- |
-| `credit_report_error` | Wrong, outdated or not-mine info on a credit report; unrecognized inquiries; dispute not investigated | The debt itself is disputed with a collector (use `debt_collection_conduct`) |
-| `fraud_unauthorized` | Charges, transfers, accounts or loans the consumer did not authorize; identity theft; scams | The consumer authorized it but disputes the amount (use `fees_charges`) |
+| `credit_report_error` | Wrong or outdated info about the consumer's own accounts (late payments, balances, dates, status); dispute not investigated | Accounts never opened or attributed to identity theft (use `fraud_unauthorized`); debt disputed with a collector (use `debt_collection_conduct`) |
+| `fraud_unauthorized` | Charges, transfers, accounts or loans the consumer did not authorize; identity theft; scams; credit-report accounts or inquiries the consumer never opened | The consumer authorized it but disputes the amount (use `fees_charges`) |
 | `fees_charges` | Unexpected or wrong fees, interest, charges, billing amounts, refunds owed | The charge was never authorized (use `fraud_unauthorized`) |
 | `debt_collection_conduct` | Collector harassment, repeated calls, threats, collecting a debt not owed, no validation | — |
 | `account_access_servicing` | Account frozen/closed, funds held, payments misapplied, loan/mortgage servicing errors, escrow | The main issue is a fee amount (use `fees_charges`) |
 | `lending_decision` | Credit or loan denied, terms changed, modification/forbearance refused | — |
-| `customer_service` | The main complaint is no response, being ignored, misleading or contradictory information | A concrete harm above is described (use that label) |
-| `other` | None of the above fits | — |
+| `customer_service` | ONLY unreachable support, no response, rude or contradictory info, with no money, credit, account or loan harm | Any concrete harm above is described (use that label) |
+| `other` | Not the financial company's own product or conduct: dealer/merchant/contractor goods disputes, data breaches, marketing, tax paperwork, unclear text, pseudo-legal demands | — |
 
 Tie-break rule: if two fit, choose the one that caused money or credit damage.
 
@@ -30,9 +32,10 @@ Tie-break rule: if two fit, choose the one that caused money or credit damage.
 
 ## regulatory_flag — TRUE or FALSE
 
-TRUE if the consumer describes the company failing a legal duty: a dispute not investigated, an unauthorized
-charge not refunded, collection harassment or threats, discrimination, or required notices not sent.
-Otherwise FALSE.
+TRUE only if the narrative describes a specific failure of a legal duty: a submitted dispute denied without
+investigation or ignored, an unauthorized charge reported and not refunded, collector harassment, threats or
+lawsuits without proper notice, discrimination, or a required notice not sent. Citing laws alone, general
+unfairness, high fees or bad service are FALSE. When unsure, FALSE.
 
 ## Process
 

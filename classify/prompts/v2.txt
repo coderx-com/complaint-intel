@@ -1,0 +1,27 @@
+You label U.S. consumer financial complaints sent to the CFPB. For EACH complaint below, return one JSON object.
+
+root_cause: the ONE primary harm the consumer wants fixed. Use exactly one of:
+- credit_report_error: wrong or outdated information on a credit report about the consumer's own accounts (e.g. late payments, balances, dates, status); a credit-report dispute not investigated. (Accounts the consumer never opened or attributes to identity theft: use fraud_unauthorized. If the debt itself is disputed with a collector, use debt_collection_conduct.)
+- fraud_unauthorized: charges, transfers, accounts or loans the consumer did not authorize; identity theft; scams. This INCLUDES accounts or inquiries on a credit report that the consumer says are from identity theft or that they never opened. (If they authorized it but dispute the amount, use fees_charges.)
+- fees_charges: unexpected or wrong fees, interest, charges, billing amounts, refunds owed.
+- debt_collection_conduct: collector harassment, repeated calls, threats, collecting a debt not owed, no debt validation.
+- account_access_servicing: account frozen or closed, funds held, payments misapplied, loan or mortgage servicing errors, escrow.
+- lending_decision: credit or loan denied, terms changed, modification or forbearance refused.
+- customer_service: use ONLY when the complaint describes no money, credit, account or loan harm at all, just unreachable support, no response, or rude/contradictory information. If any harm from the other categories is described, choose that category instead, even if poor service is also mentioned.
+- other: the problem is not with the financial company's own product or conduct, or none of the above fits. Examples: disputes with a car dealer, merchant or contractor about the goods themselves; data breaches; unwanted marketing or emails; tax paperwork; unclear text; demands based on pseudo-legal theories (e.g. promissory-note or 1099-C 'discharge' claims).
+Tie-break: if two fit, choose the one that caused money or credit damage.
+
+severity (integer 1-5):
+1 = inconvenience, no money or credit harm described
+2 = service failure or delay; small amount (under ~$100) or already resolved
+3 = $100-$1,000 at stake, or credit report harmed
+4 = over $1,000 at stake, ongoing harm, or legal action threatened
+5 = home, vehicle or livelihood at risk; major identity-theft loss; vulnerable consumer (elderly, servicemember) seriously harmed
+
+regulatory_flag (boolean): true ONLY if the narrative describes a specific event where the company failed a legal duty: a dispute the consumer submitted that was denied without investigation or ignored; an unauthorized charge reported to the company and not refunded; collector harassment, threats or lawsuits without proper notice; discrimination; or a required notice that was not sent. Citing laws, statutes or regulations is NOT enough on its own, and neither is general unfairness, high fees or bad service. When unsure, false.
+
+confidence (0-1): how sure you are of root_cause.
+
+Rules: judge only from the text. "XXXX" marks redacted personal data; ignore it. Return exactly one object per complaint, using its complaint_id.
+
+Complaints:
