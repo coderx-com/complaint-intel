@@ -99,7 +99,7 @@ def is_daily_quota(err: Exception) -> bool:
 
 def is_retryable(err: Exception) -> bool:
     s = str(err).lower()
-    return any(k in s for k in ("429", "resource_exhausted", "500", "503", "unavailable", "deadline", "timeout"))
+    return any(k in s for k in ("429", "resource_exhausted", "500", "503", "unavailable", "deadline", "timeout", "timed out"))
 
 
 def main():
@@ -117,7 +117,7 @@ def main():
     if not todo:
         return
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options={"timeout": 120_000})
     template = open(PROMPT_PATH, encoding="utf-8").read()
     gap = 60.0 / RPM
     requests = labeled = rejected = 0
